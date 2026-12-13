@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TikFinity Mii Plaza Overlay</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bubble-bg: #fff2d6;
+      --bubble-border: #171717;
+      --accent-blue: #b9dcf5;
+      --accent-green: #c6edc5;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    html,
+    body {
+      width: 100vw;
+      height: 100vh;
+      background: transparent !important;
+    }
+
+    body {
+      overflow: hidden;
+      font-family: 'Fredoka', sans-serif;
+    }
+
+    /* Subtle hover-only control bar for testing in browser / OBS Interact */
+    #debug-bar {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      z-index: 9999;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(20, 20, 25, 0.82);
+      color: #fff;
+      padding: 8px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      opacity: 0.15;
+      transition: opacity 0.25s ease;
+      backdrop-filter: blur(6px);
+    }
+
+    #debug-bar:hover {
+      opacity: 1;
+    }
+
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #efaaa9;
+      box-shadow: 0 0 8px #efaaa9;
+    }
+
+    .status-dot.connected {
+      background: #a7deb0;
+      box-shadow: 0 0 8px #a7deb0;
+    }
+
+    #debug-bar button {
+      background: #b9dcf5;
+      color: #171717;
+      border: 1.5px solid #171717;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-family: inherit;
+      font-weight: 600;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    #debug-bar button:hover {
+      background: #a4cee9;
+    }
+
+    /* Stage where Miis float and stand */
+    #plaza-stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Individual Mii Container */
+    .mii-actor {
+      position: absolute;
+      bottom: 24px;
+      width: 120px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      transition: left 1.4s cubic-bezier(0.25, 1, 0.5, 1), transform 0.3s ease, opacity 0.4s ease;
+      will-change: left, transform;
+    }
+
+    .mii-actor.entering {
+      animation: miiPopIn 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+
+    .mii-actor.leaving {
+      opacity: 0;
+      transform: translateY(30px) scale(0.7);
+    }
+
+    .mii-actor.talking {
+      z-index: 500 !important;
+    }
+
+    /* Animal Crossing / Nintendo Speech Bubble */
+    .speech-bubble {
+      position: relative;
+      background: var(--bubble-bg);
+      color: #2b2623;
+      border: 3px solid var(--bubble-border);
+      border-radius: 22px;
+      padding: 10px 14px;
+      min-width: 140px;
+      max-width: 260px;
+      margin-bottom: 12px;
+      box-shadow: 0 6px 0 rgba(0, 0, 0, 0.18);
+      text-align: center;
+      word-wrap: break-word;
+      animation: bubblePop 0.32s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+      transform-origin: bottom center;
+    }
+
+    .speech-bubble::after {
+      content: '';
+      position: absolute;
+      bottom: -11px;
+      left: 50%;
+      transform: translateX(-50%);
+      border-width: 11px 10px 0;
+      border-style: solid;
+      border-color: var(--bubble-border) transparent transparent transparent;
+    }
+
+    .speech-bubble::before {
+      content: '';
+      position: absolute;
+      bottom: -7px;
+      left: 50%;
+      transform: translateX(-50%);
+      border-width: 9px 8px 0;
+      border-style: solid;
+      border-color: var(--bubble-bg) transparent transparent transparent;
+      z-index: 1;
+    }
+
+    .bubble-name {
+      display: inline-block;
+      background: #f7dfa1;
+      color: #2b2623;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      margin-bottom: 4px;
+      border: 2px solid var(--bubble-border);
+      max-width: 210px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .bubble-text {
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 1.25;
+      color: #1f1b18;
+    }
+
+    /* Join Tag Pill */
+    .join-badge {
+      background: #c6edc5;
+      color: #203b28;
+      border: 2.5px solid #171717;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+      white-space: nowrap;
+      box-shadow: 0 4px 0 rgba(0,0,0,0.15);
+      animation: bubblePop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+
+    /* Sticker head with a circular viewer avatar */
+    .mii-rig {
+      position: relative;
+      width: 122px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      animation: idleBounce 1.8s ease-in-out infinite;
+    }
+
+    .mii-actor.talking .mii-rig {
+      animation: talkBounce 0.28s ease-in-out infinite alternate;
+    }
+
+    .mii-head {
+      position: relative;
+      width: 108px;
+      height: auto;
+      flex: 0 0 auto;
+      z-index: 3;
+    }
+
+    .mii-face {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 47px;
+      height: 47px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      border: 2px solid #171717;
+      border-radius: 50%;
+      background: #fff8f1;
+      color: #242020;
+      font-size: 19px;
+      font-weight: 700;
+      transform: translate(-50%, -50%);
+      z-index: 2;
+    }
+
+    .mii-face img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    /* Ground Shadow */
+    .mii-shadow {
+      width: 54px;
+      height: 12px;
+      background: rgba(0, 0, 0, 0.25);
+      border-radius: 50%;
+      margin-top: -4px;
+    }
+
+    /* Nametag under Mii */
+    .mii-nametag {
+      margin-top: 4px;
+      background: rgba(25, 25, 30, 0.78);
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 2px 9px;
+      border-radius: 999px;
+      max-width: 115px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      border: 1.5px solid rgba(255,255,255,0.2);
+    }
+
+    /* Keyframes */
+    @keyframes miiPopIn {
+      0% { transform: translateY(60px) scale(0.3); opacity: 0; }
+      70% { transform: translateY(-12px) scale(1.06); opacity: 1; }
+      100% { transform: translateY(0) scale(1); opacity: 1; }
+    }
+
+    @keyframes bubblePop {
+      0% { transform: scale(0.4); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    @keyframes idleBounce {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-5px); }
+    }
+
+    @keyframes talkBounce {
+      0% { transform: translateY(0) scale(1); }
+      100% { transform: translateY(-10px) scale(1.04); }
+    }
+
+    .mii-head-image {
+      display: block;
+      width: 100%;
+      height: auto;
+      filter: saturate(0.76) brightness(1.06);
+    }
+
+    .mii-face {
+      top: var(--face-y, 53%);
+      width: 44px;
+      height: 44px;
+    }
+
+    .mii-like-count {
+      display: none;
+      position: absolute;
+      top: auto;
+      left: 50%;
+      bottom: -12px;
+      padding: 1px 5px;
+      border: 1.5px solid #171717;
+      border-radius: 999px;
+      background: #f6b8bf;
+      color: #171717;
+      font-size: 9px;
+      font-weight: 700;
+      white-space: nowrap;
+      transform: translateX(-50%);
+      z-index: 4;
+    }
+
+    .mii-actor.has-likes .mii-like-count {
+      display: block;
+    }
+
+    .mii-crown {
+      display: none;
+      position: absolute;
+      top: -19px;
+      left: 50%;
+      z-index: 4;
+      font-size: 22px;
+      line-height: 1;
+      filter: drop-shadow(1px 2px 0 #171717);
+      transform: translateX(-50%);
+    }
+
+    .mii-actor.top-tapper .mii-crown {
+      display: block;
+    }
+
+    .mii-follower-badge {
+      display: none;
+      position: absolute;
+      top: 7px;
+      right: -14px;
+      z-index: 5;
+      padding: 2px 5px;
+      border: 2px solid #171717;
+      border-radius: 999px;
+      background: #c6edc5;
+      color: #17251b;
+      font-size: 9px;
+      font-weight: 700;
+    }
+
+    .mii-actor.follower .mii-follower-badge {
+      display: block;
+    }
+
+    .mii-gift {
+      display: none;
+      position: absolute;
+      top: 38%;
+      right: -12px;
+      z-index: 6;
+      font-size: 25px;
+      line-height: 1;
+      filter: drop-shadow(1px 2px 0 #171717);
+    }
+
+    .mii-actor.gifting .mii-gift {
+      display: block;
+      animation: giftOffer 0.5s ease-in-out infinite alternate;
+    }
+
+    .mii-actor.entering-drop {
+      animation: miiDropIn 0.75s cubic-bezier(0.25, 1, 0.5, 1) forwards;
+    }
+
+    .mii-actor.looking .mii-head {
+      animation: lookAround 1.6s ease-in-out;
+      transform-origin: 50% 85%;
+    }
+
+    .mii-actor.dancing .mii-rig {
+      animation: creatureDance 0.45s ease-in-out infinite alternate;
+    }
+
+    .mii-actor.playing .mii-head {
+      animation: playfulHead 0.38s ease-in-out infinite alternate;
+      transform-origin: 50% 85%;
+    }
+
+    #peekers {
+      position: fixed;
+      inset: 0;
+      overflow: hidden;
+      pointer-events: none;
+      z-index: 4;
+    }
+
+    .peeker {
+      position: absolute;
+      bottom: 56px;
+      width: 84px;
+      opacity: 0;
+    }
+
+    .peeker img {
+      display: block;
+      width: 100%;
+      height: auto;
+      filter: saturate(0.78) brightness(1.05);
+    }
+
+    .peeker-face {
+      position: absolute;
+      top: 53%;
+      left: 50%;
+      width: 27px;
+      height: 27px;
+      border: 2px solid #171717;
+      border-radius: 50%;
+      background: #fff8f1;
+      color: #171717;
+      font-size: 14px;
+      font-weight: 700;
+      line-height: 23px;
+      text-align: center;
+      transform: translateX(-50%);
+    }
+
+    .peeker-left {
+      left: -42px;
+      animation: peekFromLeft 18s ease-in-out 2s infinite;
+    }
+
+    .peeker-right {
+      right: -42px;
+      animation: peekFromRight 21s ease-in-out 8s infinite;
+    }
+
+    @keyframes miiDropIn {
+      0% { transform: translateY(-100px) rotate(8deg) scale(0.8); opacity: 0; }
+      70% { transform: translateY(8px) rotate(-3deg) scale(1.04); opacity: 1; }
+      100% { transform: translateY(0) rotate(0) scale(1); opacity: 1; }
+    }
+
+    @keyframes creatureDance {
+      0% { transform: translateY(0) rotate(-6deg); }
+      100% { transform: translateY(-8px) rotate(6deg); }
+    }
+
+    @keyframes lookAround {
+      0%, 100% { transform: rotate(0); }
+      35% { transform: rotate(-10deg) translateX(-4px); }
+      70% { transform: rotate(8deg) translateX(4px); }
+    }
+
+    @keyframes playfulHead {
+      from { transform: rotate(-6deg) translateY(0); }
+      to { transform: rotate(6deg) translateY(-5px); }
+    }
+
+    @keyframes giftOffer {
+      from { transform: translate(0, 4px) scale(0.9); }
+      to { transform: translate(8px, -5px) scale(1.05); }
+    }
+
+    @keyframes peekFromLeft {
+      0%, 68%, 100% { opacity: 0; transform: translateX(-85%); }
+      73%, 88% { opacity: 1; transform: translateX(0); }
+    }
+
+    @keyframes peekFromRight {
+      0%, 68%, 100% { opacity: 0; transform: translateX(85%); }
+      73%, 88% { opacity: 1; transform: translateX(0); }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Hover top-left to reveal connection indicator & test buttons -->
+  <div id="debug-bar">
+    <span class="status-dot" id="ws-dot"></span>
+    <span id="ws-status">Connecting to TikFinity...</span>
+    <button onclick="simulateJoin()">Join [1]</button>
+    <button onclick="simulateChat()">Chat [2]</button>
+    <button onclick="simulateLeave()">Leave [3]</button>
+    <button onclick="simulateFollow()">Follow [4]</button>
+    <button onclick="simulateTap()">Tap [5]</button>
+    <button onclick="simulateGift()">Gift [6]</button>
+  </div>
+
+  <div id="peekers" aria-hidden="true">
+    <div class="peeker peeker-left">
+      <img src="tiktok_sticker_assets/head_bear_pink.png" alt="">
+      <span class="peeker-face">••</span>
+    </div>
+    <div class="peeker peeker-right">
+      <img src="tiktok_sticker_assets/head_blob_purple.png" alt="">
+      <span class="peeker-face">••</span>
+    </div>
+  </div>
+
+  <div id="plaza-stage"></div>
+
+  <script>
+    // ==========================================
+    // CONFIGURATION
+    // ==========================================
+    const CONFIG = {
+      wsUrl: 'ws://localhost:21213/',
+      maxMiisOnScreen: 12,        // Max Mii characters on screen at once
+      miiIdleTimeoutMs: 45000,    // Remove Mii after 45s of inactivity
+      bubbleDurationMs: 3000,     // How long chat bubbles stay visible
+      joinBadgeDurationMs: 4000,  // How long "Joined!" badge stays visible
+      giftDurationMs: 3200,
+      soundEnabled: true,
+      soundVolume: 0.22
+    };
+
+    const STICKER_VARIANTS = [
+      { head: 'head_cat_orange.png', faceY: '52%' },
+      { head: 'head_alien_green.png', faceY: '58%' },
+      { head: 'head_bear_brown.png', faceY: '54%' },
+      { head: 'head_blob_purple.png', faceY: '52%' },
+      { head: 'head_star_red.png', faceY: '52%' }
+    ];
+
+    const stage = document.getElementById('plaza-stage');
+    const wsDot = document.getElementById('ws-dot');
+    const wsStatus = document.getElementById('ws-status');
+
+    // Active Miis mapped by userId / uniqueId
+    const activeMiis = new Map();
+    let zIndexCounter = 10;
+
+    // ==========================================
+    // WEB AUDIO SYNTHESIZER (Animal Crossing / Mii SFX)
+    // ==========================================
+    const AudioEngine = {
+      ctx: null,
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AudioCtx();
+        }
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      },
+
+      // Cheerful Mii Plaza / Nintendo pop chime on viewer join
+      playJoinSound() {
+        if (!CONFIG.soundEnabled) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+
+        notes.forEach((freq, idx) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.055);
+
+          gain.gain.setValueAtTime(0.001, now + idx * 0.055);
+          gain.gain.exponentialRampToValueAtTime(CONFIG.soundVolume, now + idx * 0.055 + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.055 + 0.16);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now + idx * 0.055);
+          osc.stop(now + idx * 0.055 + 0.18);
+        });
+      },
+
+      // Animalese-style chatter blips scaled to comment length
+      playChatSound(text, basePitch = 420) {
+        if (!CONFIG.soundEnabled) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const syllables = Math.min(Math.max(Math.ceil(text.length / 3), 2), 14);
+
+        for (let i = 0; i < syllables; i++) {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          const startTime = now + i * 0.048;
+
+          // Slight pitch variation per syllable for speech cadence
+          const randomOffset = (Math.random() - 0.5) * 110;
+          const freq = basePitch + randomOffset;
+
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, startTime);
+          osc.frequency.exponentialRampToValueAtTime(freq * 1.15, startTime + 0.035);
+
+          gain.gain.setValueAtTime(0.001, startTime);
+          gain.gain.exponentialRampToValueAtTime(CONFIG.soundVolume, startTime + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.042);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(startTime);
+          osc.stop(startTime + 0.045);
+        }
+      }
+    };
+
+    // Unlock audio on first click anywhere (useful when testing in Chrome)
+    window.addEventListener('pointerdown', () => AudioEngine.init(), { once: true });
+
+    // ==========================================
+    // MII CHARACTER MANAGEMENT
+    // ==========================================
+    function hashString(str) {
+      let hash = 0;
+      for (let i = 0; i < str.length; i++) {
+        hash = str.charCodeAt(i) + ((hash << 5) - hash);
+      }
+      return Math.abs(hash);
+    }
+
+    function getUserKey(user) {
+      const key = user.userId || user.uniqueId || user.nickname;
+      return key ? String(key) : null;
+    }
+
+    function getRandomStageX() {
+      const maxLeft = Math.max(window.innerWidth - 122, 0);
+      return Math.random() * maxLeft;
+    }
+
+    function createOrGetMii(user) {
+      const id = getUserKey(user) || 'guest';
+      const displayName = String(user.nickname || user.uniqueId || 'Viewer');
+      const avatarUrl = typeof user.profilePictureUrl === 'string' ? user.profilePictureUrl : '';
+
+      if (activeMiis.has(id)) {
+        const existing = activeMiis.get(id);
+        resetMiiDespawnTimer(id);
+        return existing;
+      }
+
+      // Enforce max crowd size by removing oldest Mii
+      if (activeMiis.size >= CONFIG.maxMiisOnScreen) {
+        const oldestKey = activeMiis.keys().next().value;
+        removeMii(oldestKey);
+      }
+
+      const hash = hashString(id);
+      const voicePitch = 340 + (hash % 220); // Unique voice pitch per user
+      const variant = STICKER_VARIANTS[(hash + STICKER_VARIANTS.length - 1) % STICKER_VARIANTS.length];
+
+      const actorEl = document.createElement('div');
+      actorEl.className = 'mii-actor';
+      actorEl.classList.add(hash % 2 === 0 ? 'entering' : 'entering-drop');
+      actorEl.style.setProperty('--face-y', variant.faceY);
+      actorEl.style.left = `${getRandomStageX()}px`;
+      actorEl.style.zIndex = ++zIndexCounter;
+
+      actorEl.innerHTML = `
+        <div class="slot-overlay"></div>
+        <div class="mii-rig">
+          <div class="mii-head">
+            <img class="mii-head-image" alt="" aria-hidden="true">
+            <span class="mii-face"></span>
+            <span class="mii-crown">👑</span>
+            <span class="mii-follower-badge">FOLLOW</span>
+          </div>
+          <span class="mii-like-count"></span>
+          <span class="mii-gift"></span>
+        </div>
+        <div class="mii-shadow"></div>
+        <div class="mii-nametag"></div>
+      `;
+
+      const headImage = actorEl.querySelector('.mii-head-image');
+      headImage.src = `tiktok_sticker_assets/${variant.head}`;
+      const initial = displayName.charAt(0).toUpperCase();
+      const faceEl = actorEl.querySelector('.mii-face');
+      faceEl.textContent = initial;
+      actorEl.querySelector('.mii-nametag').textContent = displayName;
+
+      if (avatarUrl) {
+        let parsedAvatarUrl;
+        try {
+          parsedAvatarUrl = new URL(avatarUrl, window.location.href);
+        } catch (error) {
+          console.warn('Invalid viewer avatar URL:', error);
+        }
+
+        if (parsedAvatarUrl && ['https:', 'http:'].includes(parsedAvatarUrl.protocol)) {
+          const image = document.createElement('img');
+          image.src = parsedAvatarUrl.href;
+          image.alt = displayName;
+          image.addEventListener('error', () => {
+            faceEl.textContent = initial;
+          }, { once: true });
+          faceEl.replaceChildren(image);
+        }
+      }
+
+      stage.appendChild(actorEl);
+
+      const miiData = {
+        id,
+        displayName,
+        voicePitch,
+        likeCount: 0,
+        el: actorEl,
+        slotEl: actorEl.querySelector('.slot-overlay'),
+        likeCountEl: actorEl.querySelector('.mii-like-count'),
+        giftEl: actorEl.querySelector('.mii-gift'),
+        wanderInterval: null,
+        interactionInterval: null,
+        actionTimer: null,
+        despawnTimer: null,
+        bubbleTimer: null,
+        giftTimer: null
+      };
+
+      activeMiis.set(id, miiData);
+      resetMiiDespawnTimer(id);
+
+      miiData.wanderInterval = setInterval(() => {
+        if (!actorEl.classList.contains('talking') && Math.random() > 0.45) {
+          actorEl.style.left = `${getRandomStageX()}px`;
+        }
+      }, 4500 + (hash % 3000));
+
+      miiData.interactionInterval = setInterval(() => {
+        if (actorEl.classList.contains('talking') || actorEl.classList.contains('gifting')) return;
+        const actions = ['looking', 'dancing', 'playing'];
+        const action = actions[Math.floor(Math.random() * actions.length)];
+        actorEl.classList.remove(...actions);
+        actorEl.classList.add(action);
+        clearTimeout(miiData.actionTimer);
+        miiData.actionTimer = setTimeout(() => actorEl.classList.remove(action), 2200);
+      }, 7000 + (hash % 6000));
+
+      setTimeout(() => actorEl.classList.remove('entering', 'entering-drop'), 800);
+      return miiData;
+    }
+
+    function resetMiiDespawnTimer(id) {
+      const mii = activeMiis.get(id);
+      if (!mii) return;
+      clearTimeout(mii.despawnTimer);
+      mii.despawnTimer = setTimeout(() => removeMii(id), CONFIG.miiIdleTimeoutMs);
+    }
+
+    function removeMii(id) {
+      const mii = activeMiis.get(id);
+      if (!mii) return;
+      clearInterval(mii.wanderInterval);
+      clearInterval(mii.interactionInterval);
+      clearTimeout(mii.despawnTimer);
+      clearTimeout(mii.bubbleTimer);
+      clearTimeout(mii.actionTimer);
+      clearTimeout(mii.giftTimer);
+      mii.el.classList.add('leaving');
+      activeMiis.delete(id);
+      updateTopTapper();
+      setTimeout(() => mii.el.remove(), 450);
+    }
+
+    function updateTopTapper() {
+      let leader = null;
+      activeMiis.forEach((mii) => {
+        if (mii.likeCount > 0 && (!leader || mii.likeCount > leader.likeCount)) leader = mii;
+      });
+      activeMiis.forEach((mii) => {
+        mii.el.classList.toggle('top-tapper', mii === leader);
+      });
+    }
+
+    function handleMemberJoin(user) {
+      const mii = createOrGetMii(user);
+      mii.el.style.zIndex = ++zIndexCounter;
+      AudioEngine.playJoinSound();
+
+      // Only show "Joined!" badge if they aren't currently speaking
+      if (!mii.el.classList.contains('talking')) {
+        clearTimeout(mii.bubbleTimer);
+        mii.slotEl.innerHTML = `<div class="join-badge">✨ Joined!</div>`;
+        mii.bubbleTimer = setTimeout(() => {
+          mii.slotEl.innerHTML = '';
+        }, CONFIG.joinBadgeDurationMs);
+      }
+    }
+
+    function handleViewerLeave(user) {
+      const id = getUserKey(user);
+      if (id) removeMii(id);
+    }
+
+    function handleFollow(user) {
+      const mii = createOrGetMii(user);
+      mii.el.classList.add('follower');
+    }
+
+    function handleLike(user, likeCount) {
+      const mii = createOrGetMii(user);
+      const parsedCount = Number(likeCount);
+      const increment = Number.isFinite(parsedCount) && parsedCount > 0 ? Math.floor(parsedCount) : 1;
+      mii.likeCount += increment;
+      mii.likeCountEl.textContent = `♥ ${mii.likeCount.toLocaleString()}`;
+      mii.el.classList.add('has-likes');
+      updateTopTapper();
+    }
+
+    function handleGift(user, giftName, giftCount) {
+      const mii = createOrGetMii(user);
+      const count = Number(giftCount);
+      const countLabel = Number.isFinite(count) && count > 1 ? ` ×${Math.floor(count)}` : '';
+      const icon = /rose/i.test(String(giftName || '')) ? '🌹' : '🎁';
+      mii.giftEl.textContent = `${icon}${countLabel}`;
+      mii.el.classList.add('gifting');
+      clearTimeout(mii.giftTimer);
+      mii.giftTimer = setTimeout(() => {
+        mii.el.classList.remove('gifting');
+        mii.giftEl.textContent = '';
+      }, CONFIG.giftDurationMs);
+    }
+
+    function handleChatComment(user, comment) {
+      if (!comment) return;
+      const mii = createOrGetMii(user);
+      mii.el.style.zIndex = ++zIndexCounter;
+      mii.el.classList.add('talking');
+
+      AudioEngine.playChatSound(comment, mii.voicePitch);
+
+      clearTimeout(mii.bubbleTimer);
+      mii.slotEl.innerHTML = `
+        <div class="speech-bubble">
+          <div class="bubble-name">${escapeHtml(mii.displayName)}</div>
+          <div class="bubble-text">${escapeHtml(comment)}</div>
+        </div>
+      `;
+
+      mii.bubbleTimer = setTimeout(() => {
+        mii.slotEl.innerHTML = '';
+        mii.el.classList.remove('talking');
+      }, CONFIG.bubbleDurationMs);
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    // ==========================================
+    // TIKFINITY WEBSOCKET CONNECTION
+    // ==========================================
+    let socket = null;
+    let reconnectTimer = null;
+
+    function connectTikFinity() {
+      clearTimeout(reconnectTimer);
+      try {
+        socket = new WebSocket(CONFIG.wsUrl);
+      } catch (err) {
+        scheduleReconnect();
+        return;
+      }
+
+      socket.onopen = () => {
+        wsDot.classList.add('connected');
+        wsStatus.textContent = 'TikFinity Connected';
+      };
+
+      socket.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(event.data);
+          const eventName = String(payload.event || '').toLowerCase();
+          const data = payload.data || payload;
+
+          // Normalize user object across TikFinity event structures
+          const user = {
+            userId: data.userId || data.user?.userId,
+            uniqueId: data.uniqueId || data.user?.uniqueId,
+            nickname: data.nickname || data.user?.nickname,
+            profilePictureUrl: data.profilePictureUrl || data.user?.profilePictureUrl
+          };
+
+          if (eventName === 'chat') {
+            handleChatComment(user, data.comment || data.message);
+          } else if (eventName === 'member') {
+            handleMemberJoin(user);
+          } else if (['leave', 'viewer_leave', 'member_leave'].includes(String(eventName).toLowerCase())) {
+            handleViewerLeave(user);
+          } else if (eventName === 'follow') {
+            handleFollow(user);
+          } else if (eventName === 'like' || eventName === 'tap') {
+            handleLike(user, data.likeCount || data.diggCount || data.count);
+          } else if (eventName === 'gift') {
+            handleGift(
+              user,
+              data.giftName || data.gift?.name || data.gift?.giftName,
+              data.repeatCount || data.giftCount || data.count
+            );
+          }
+        } catch (e) {
+          console.warn('Unparsed TikFinity packet:', e);
+        }
+      };
+
+      socket.onclose = () => {
+        wsDot.classList.remove('connected');
+        wsStatus.textContent = 'Disconnected (Retrying...)';
+        scheduleReconnect();
+      };
+
+      socket.onerror = () => {
+        socket.close();
+      };
+    }
+
+    function scheduleReconnect() {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = setTimeout(connectTikFinity, 3000);
+    }
+
+    connectTikFinity();
+
+    // ==========================================
+    // DEMO CONTROLS
+    // ==========================================
+    const DEMO_USERS = [
+      { userId: '101', nickname: 'Aiman_MY', profilePictureUrl: 'https://api.dicebear.com/9.x/avataaars/svg?seed=Aiman' },
+      { userId: '102', nickname: 'SitiGaming', profilePictureUrl: 'https://api.dicebear.com/9.x/avataaars/svg?seed=Siti' },
+      { userId: '103', nickname: 'HaziqPro', profilePictureUrl: 'https://api.dicebear.com/9.x/avataaars/svg?seed=Haziq' },
+      { userId: '104', nickname: 'Nadiachan', profilePictureUrl: 'https://api.dicebear.com/9.x/avataaars/svg?seed=Nadia' },
+      { userId: '105', nickname: 'Blobbie', profilePictureUrl: 'https://api.dicebear.com/9.x/avataaars/svg?seed=Blobbie' }
+    ];
+
+    const DEMO_MESSAGES = [
+      'Mantap bang!! 🔥',
+      'Hello everyone! Just joined the live!',
+      'This Mii overlay is so nostalgic 😭',
+      'GGWP!!',
+      'Wahh Animal Crossing sound effect!!'
+    ];
+
+    function simulateJoin() {
+      handleMemberJoin(DEMO_USERS[0]);
+    }
+
+    function simulateChat() {
+      const msg = DEMO_MESSAGES[Math.floor(Math.random() * DEMO_MESSAGES.length)];
+      handleChatComment(DEMO_USERS[0], msg);
+    }
+
+    function simulateLeave() {
+      handleViewerLeave(DEMO_USERS[0]);
+    }
+
+    function simulateFollow() {
+      handleFollow(DEMO_USERS[0]);
+    }
+
+    function simulateTap() {
+      handleLike(DEMO_USERS[0], 10);
+    }
+
+    function simulateGift() {
+      handleGift(DEMO_USERS[0], 'Rose', 1);
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === '1') simulateJoin();
+      if (e.key === '2') simulateChat();
+      if (e.key === '3') simulateLeave();
+      if (e.key === '4') simulateFollow();
+      if (e.key === '5') simulateTap();
+      if (e.key === '6') simulateGift();
+    });
+  </script>
+</body>
+</html>
